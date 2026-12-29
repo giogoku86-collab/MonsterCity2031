@@ -101,7 +101,7 @@ function emitAck(socket, event, payload, ms = 4000) {
 }
 function connect(url) {
   return new Promise((resolve, reject) => {
-    const s = io(url, { transports: ['polling', 'websocket'], tryAllTransports: true, reconnection: false, timeout: 4000 });
+    const s = io(url, { transports: ['polling'], reconnection: false, timeout: 4000 });
     const t = setTimeout(() => reject(new Error('connect timeout')), 5000);
     s.once('connect', () => {
       clearTimeout(t);
@@ -148,21 +148,26 @@ async function testServer() {
     ok(up, 'server starts and answers /api/health', up ? '' : log.slice(-400));
     if (!up) return;
 
-    const health = await (await fetch(`${base}/api/health`)).json();
-    ok(health.ok === true && health.service === 'monster-city-2031', 'health payload ok');
+    const healthRes = await fetch(`${base}/api/health`);
+    const health = await healthRes.json();
+    ok(health.ok === true && health.service === 'monster-city-2031' && health.transport === 'polling', 'health payload ok (polling transport)');
+    ok(/no-store/.test(healthRes.headers.get('cache-control') || ''), 'API responses are not cached');
 
     const home = await fetch(`${base}/`);
     const html = await home.text();
     ok(home.status === 200 && /MONSTER CITY 2031 SURVIVAL/.test(html), 'GET / serves the built game page');
+    ok(/no-store/.test(home.headers.get('cache-control') || ''), 'GET / is never cached (no-store)');
     const m = html.match(/(?:src|href)="\.?(\/assets\/[^"]+\.js)"/);
     ok(!!m, 'built page references a JS bundle');
     if (m) {
       const js = await fetch(`${base}${m[1]}`);
       const txt = await js.text();
       ok(js.status === 200 && txt.length > 1000, `bundle asset served (${m[1]}, ${txt.length} bytes)`);
+      ok(/immutable/.test(js.headers.get('cache-control') || ''), 'hashed bundle is immutable-cached');
     }
     const spa = await fetch(`${base}/some/client/route`);
     ok(spa.status === 200, 'SPA fallback serves index.html');
+    ok(/no-store/.test(spa.headers.get('cache-control') || ''), 'SPA fallback is never cached');
 
     console.log('\n# Private rooms (socket.io, 3 live clients)');
     const tempSockets = await Promise.all(Array.from({ length: 6 }, () => connect(base)));
@@ -175,10 +180,13 @@ async function testServer() {
     const a = await connect(base);
     const b = await connect(base);
     const c = await connect(base);
+    ok(a.io.engine.transport.name === 'polling', 'Socket.IO session uses polling transport');
 
-    const created = await emitAck(a, 'create_room', {});
+    const created = await emitAck(a, 'create_room', { requestId: 'idem-room-0001' });
     ok(created.ok === true && /^\d{4}$/.test(created.code || ''), 'host creates room with 4-digit code', JSON.stringify(created));
     const code = created.code;
+    const retriedCreate = await emitAck(a, 'create_room', { requestId: 'idem-room-0001' });
+    ok(retriedCreate.ok === true && retriedCreate.code === code, 'retried create_room with same requestId returns same room');
 
     const joined = await emitAck(b, 'join_room', { code });
     ok(joined.ok === true && joined.role === 'guest', 'friend joins with the 4-digit code');

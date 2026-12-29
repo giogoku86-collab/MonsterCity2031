@@ -15,7 +15,10 @@ const HOST = '0.0.0.0';
 const app = express();
 app.disable('x-powered-by');
 const server = http.createServer(app);
+// The hosting proxy rejects WebSocket upgrades with HTTP 400, so keep the
+// Socket.IO session on HTTP long-polling (still real-time and bidirectional).
 const io = new Server(server, {
+  transports: ['polling'],
   cors: { origin: true, methods: ['GET', 'POST'] },
   maxHttpBufferSize: 1e6,
   pingInterval: 10000,
@@ -34,15 +37,15 @@ const socketRoom = new Map();
 const ROOM_TTL_MS = 1000 * 60 * 60 * 3; // 3 hours without gameplay activity
 const MAX_PLAYERS = 2;
 
-function makeRoomCode() {
+function makeRoomCode(activeRooms = rooms) {
   for (let attempt = 0; attempt < 500; attempt++) {
     const code = String(randomInt(1000, 10000));
-    if (!rooms.has(code)) return code;
+    if (!activeRooms.has(code)) return code;
   }
   // Fallback: linear scan (never reached in practice)
   for (let n = 1000; n <= 9999; n++) {
     const code = String(n);
-    if (!rooms.has(code)) return code;
+    if (!activeRooms.has(code)) return code;
   }
   return null;
 }
@@ -109,16 +112,33 @@ function leaveCurrentRoom(socket) {
   }
 }
 
+const CREATE_RETRY_WINDOW_MS = 10000;
+
 io.on('connection', (socket) => {
-  socket.on('create_room', (_payload, ack) => {
+  socket.on('create_room', (payload, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
+    const now = Date.now();
+    const requestId = typeof payload?.requestId === 'string' && /^[A-Za-z0-9:_-]{8,80}$/.test(payload.requestId)
+      ? payload.requestId
+      : null;
+
+    // If a response was lost on a slow mobile network, the client retries with
+    // the same requestId. Return the same room instead of replacing it.
+    if (requestId && socket.data.createRequestId === requestId && now - socket.data.createRequestAt < CREATE_RETRY_WINDOW_MS) {
+      const existingCode = socketRoom.get(socket.id);
+      const existingRoom = existingCode && rooms.get(existingCode);
+      if (existingRoom) {
+        reply({ ok: true, code: existingRoom.code, room: publicRoom(existingRoom), selfId: socket.id, role: 'host' });
+        return;
+      }
+    }
+
     leaveCurrentRoom(socket);
     const code = makeRoomCode();
     if (!code) {
       reply({ ok: false, error: 'server_full' });
       return;
     }
-    const now = Date.now();
     const room = {
       code,
       hostId: socket.id,
@@ -131,8 +151,10 @@ io.on('connection', (socket) => {
     };
     rooms.set(code, room);
     socketRoom.set(socket.id, code);
+    socket.data.createRequestId = requestId;
+    socket.data.createRequestAt = now;
     socket.join(`room:${code}`);
-    reply({ ok: true, code, room: publicRoom(room), selfId: socket.id });
+    reply({ ok: true, code, room: publicRoom(room), selfId: socket.id, role: 'host' });
   });
 
   socket.on('join_room', (payload, ack) => {
@@ -251,8 +273,24 @@ setInterval(() => {
 /* HTTP API + static client                                            */
 /* ------------------------------------------------------------------ */
 
+const NO_STORE = 'no-store, no-cache, must-revalidate, max-age=0';
+function sendIndex(res) {
+  res.setHeader('Cache-Control', NO_STORE);
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.sendFile(path.join(DIST, 'index.html'));
+}
+
+app.use((req, res, next) => {
+  if (req.path === '/api' || req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', NO_STORE);
+    res.setHeader('Pragma', 'no-cache');
+  }
+  next();
+});
+
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'monster-city-2031', rooms: rooms.size, uptime: Math.round(process.uptime()) });
+  res.json({ ok: true, service: 'monster-city-2031', transport: 'polling', rooms: rooms.size, uptime: Math.round(process.uptime()) });
 });
 
 app.get('/api/rooms/:code', (req, res) => {
@@ -262,11 +300,26 @@ app.get('/api/rooms/:code', (req, res) => {
 });
 
 if (fs.existsSync(DIST)) {
-  app.use(express.static(DIST, { maxAge: '1h', index: 'index.html' }));
-  // SPA fallback (Express 5 wildcard syntax)
+  app.use(express.static(DIST, {
+    index: false,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', NO_STORE);
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        // Vite asset names include a content hash, so they can be cached safely.
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  }));
+  app.get('/', (_req, res) => sendIndex(res));
+  // SPA fallback (Express 5 wildcard syntax); never cache the HTML entrypoint.
   app.get('/*splat', (req, res, next) => {
     if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io')) return next();
-    res.sendFile(path.join(DIST, 'index.html'));
+    sendIndex(res);
   });
 } else {
   app.get('/', (_req, res) => {

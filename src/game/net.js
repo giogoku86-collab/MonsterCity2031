@@ -5,6 +5,11 @@
 
 import { io } from 'socket.io-client';
 
+function makeRequestId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export class Net {
   constructor() {
     this.socket = null;
@@ -44,11 +49,10 @@ export class Net {
       if (!this.socket.connected) this.socket.connect();
       return;
     }
-    // Start with HTTP long-polling (works through proxies that reject WebSocket
-    // upgrades) and upgrade to WebSocket automatically when it is available.
+    // HTTP long-polling is real-time and works through the hosting proxy,
+    // which rejects direct WebSocket upgrades with HTTP 400.
     this.socket = io({
-      transports: ['polling', 'websocket'],
-      tryAllTransports: true,
+      transports: ['polling'],
       reconnection: true,
       timeout: 8000,
     });
@@ -89,7 +93,7 @@ export class Net {
     this.socket.on('game_event', (d) => this._emit('game_event', d));
   }
 
-  _waitForConnection(timeoutMs = 9000) {
+  _waitForConnection(timeoutMs = 12000) {
     if (this.socket && this.socket.connected) return Promise.resolve(true);
     this.connect();
     const socket = this.socket;
@@ -116,7 +120,7 @@ export class Net {
     });
   }
 
-  _call(event, payload) {
+  _call(event, payload, timeoutMs = 10000) {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'not_connected' });
       let settled = false;
@@ -125,7 +129,7 @@ export class Net {
           settled = true;
           resolve({ ok: false, error: 'timeout' });
         }
-      }, 6000);
+      }, timeoutMs);
       try {
         this.socket.emit(event, payload ?? {}, (res) => {
           if (settled) return;
@@ -144,22 +148,42 @@ export class Net {
   }
 
   async createRoom() {
-    const online = await this._waitForConnection();
-    if (!online) return { ok: false, error: 'connection_error' };
-    const res = await this._call('create_room', {});
-    if (res.ok) {
-      this.code = res.code;
-      this.room = res.room;
-      this.role = 'host';
-      this.selfId = res.selfId || this.socket?.id;
+    if (this._createPending) return this._createPending;
+    this._createPending = (async () => {
+      const online = await this._waitForConnection();
+      if (!online) return { ok: false, error: 'connection_error' };
+      const requestId = makeRequestId();
+      let res = { ok: false, error: 'timeout' };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        res = await this._call('create_room', { requestId });
+        if (res.ok || res.error !== 'timeout') break;
+        if (!(await this._waitForConnection(8000))) break;
+      }
+      if (res.ok) {
+        this.code = res.code;
+        this.room = res.room;
+        this.role = 'host';
+        this.selfId = res.selfId || this.socket?.id;
+      }
+      return res;
+    })();
+    try {
+      return await this._createPending;
+    } finally {
+      this._createPending = null;
     }
-    return res;
   }
 
   async joinRoom(code) {
     const online = await this._waitForConnection();
     if (!online) return { ok: false, error: 'connection_error' };
-    const res = await this._call('join_room', { code: String(code || '').trim() });
+    const cleanCode = String(code || '').trim();
+    let res = { ok: false, error: 'timeout' };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      res = await this._call('join_room', { code: cleanCode });
+      if (res.ok || res.error !== 'timeout') break;
+      if (!(await this._waitForConnection(8000))) break;
+    }
     if (res.ok) {
       this.code = res.code;
       this.room = res.room;
@@ -174,6 +198,7 @@ export class Net {
     this.code = null;
     this.role = null;
     this.room = null;
+    this._createPending = null;
   }
 
   setConfig(campaign, mission) {
