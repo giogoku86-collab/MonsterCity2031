@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32, clamp } from './utils.js';
 
 export const CITY = { cells: 6, cell: 52, block: 38, road: 14, half: 156, size: 312 };
@@ -279,7 +280,7 @@ function crossCanvas() {
 /* ------------------------------------------------------------------ */
 
 export class City {
-  constructor() {
+  constructor(opts = {}) {
     this.group = new THREE.Group();
     this.group.name = 'City';
     this.colliders = [];
@@ -288,14 +289,78 @@ export class City {
     this.spawnPoints = [];
     this.lootPoints = [];
     this.rng = mulberry32(20310);
+    this.mobile = !!opts.mobile;
+    this.maxNightLights = this.mobile ? 5 : 9;
+    this.lightBudget = this.maxNightLights;
+    this._nightF = 0;
 
     this._initSharedMaterials();
     this._buildGround();
     this._buildRoads();
     this._buildBlocks();
     this._buildProps();
+    this._mergeStatic();
     this._collectNavPoints();
     this.setNight(0);
+  }
+
+  /**
+   * Merge every static mesh sharing a material into one draw call. The city is
+   * fully procedural and static, so this keeps the same visuals while removing
+   * hundreds of per-object draw calls on mobile GPUs.
+   */
+  _mergeStatic() {
+    this.group.updateMatrixWorld(true);
+    const buckets = new Map();
+    this.group.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      if (!o.material || Array.isArray(o.material) || o.material.transparent) return;
+      if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = { material: o.material, castShadow: o.castShadow, receiveShadow: o.receiveShadow, meshes: [] };
+        buckets.set(key, b);
+      }
+      b.meshes.push(o);
+    });
+
+    for (const b of buckets.values()) {
+      if (b.meshes.length < 2) continue;
+      const geos = [];
+      for (const o of b.meshes) {
+        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        for (const name of Object.keys(g.attributes)) {
+          if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+        }
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv) {
+          const n = g.attributes.position.count;
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+        }
+        g.applyMatrix4(o.matrixWorld);
+        geos.push(g);
+      }
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, b.material);
+      mesh.castShadow = b.castShadow;
+      mesh.receiveShadow = b.receiveShadow;
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+      for (const o of b.meshes) {
+        if (o.parent) o.parent.remove(o);
+      }
+    }
+  }
+
+  /** Runtime quality fallback: drop or reduce expensive night point lights. */
+  setQuality(level) {
+    if (level === 'low') this.lightBudget = 0;
+    else if (level === 'medium') this.lightBudget = Math.min(4, this.maxNightLights);
+    else this.lightBudget = this.maxNightLights;
+    this.setNight(this._nightF);
   }
 
   _initSharedMaterials() {
@@ -813,10 +878,10 @@ export class City {
     this.group.add(head);
 
     if (addLight) {
-      const light = new THREE.PointLight(0xffc97a, 0, 30, 1.8);
+      const light = new THREE.PointLight(0xffc97a, 0, 26, 1.8);
       light.position.set(x, 5.9, z);
       this.group.add(light);
-      this.nightLights.push({ light, intensity: 55 });
+      this.nightLights.push({ light, intensity: 48 });
     }
   }
 
@@ -836,8 +901,8 @@ export class City {
     for (const p of lamps) {
       if (this.pointBlocked(p.x, p.z, 0.6)) continue;
       const near = Math.hypot(p.x, p.z) < 95;
-      this._lamp(p.x, p.z, near && litCount < 12);
-      if (near && litCount < 12) litCount++;
+      this._lamp(p.x, p.z, near && litCount < this.maxNightLights);
+      if (near && litCount < this.maxNightLights) litCount++;
     }
 
     // ---- wrecked cars on the roads
@@ -1000,13 +1065,15 @@ export class City {
 
   setNight(f) {
     const n = clamp(f, 0, 1);
+    this._nightF = n;
     for (let i = 0; i < this.nightEmitters.length; i++) {
       const e = this.nightEmitters[i];
       e.mat.emissiveIntensity = e.day + (e.night - e.day) * n;
     }
+    const budget = Math.min(this.lightBudget, this.nightLights.length);
     for (let i = 0; i < this.nightLights.length; i++) {
       const l = this.nightLights[i];
-      l.light.intensity = l.intensity * n;
+      l.light.intensity = i < budget ? l.intensity * n : 0;
     }
   }
 }

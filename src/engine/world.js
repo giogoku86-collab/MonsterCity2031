@@ -40,7 +40,11 @@ export class World {
       powerPreference: 'high-performance',
       stencil: false,
     });
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, mobile ? 1.35 : 1.6);
+    // Adaptive resolution caps: lower on phones, and the frame-time monitor can
+    // scale down further when real devices cannot hold a playable frame rate.
+    this.maxPixelRatio = mobile ? 1.05 : 1.45;
+    this.minPixelRatio = mobile ? 0.62 : 0.8;
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, mobile ? 0.9 : 1.15);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -63,10 +67,10 @@ export class World {
 
     this.sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(mobile ? 1024 : 1536, mobile ? 1024 : 1536);
+    this.sun.shadow.mapSize.set(mobile ? 512 : 1024, mobile ? 512 : 1024);
     this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 260;
-    const s = 46;
+    this.sun.shadow.camera.far = 190;
+    const s = mobile ? 34 : 44;
     this.sun.shadow.camera.left = -s;
     this.sun.shadow.camera.right = s;
     this.sun.shadow.camera.top = s;
@@ -138,7 +142,7 @@ export class World {
     this.scene.add(this.moonDisc);
 
     // ---------- city
-    this.city = new City();
+    this.city = new City({ mobile });
     this.scene.add(this.city.group);
 
     // ---------- time of day
@@ -150,9 +154,54 @@ export class World {
   }
 
   setPixelRatio(r) {
-    this.pixelRatio = r;
-    this.renderer.setPixelRatio(r);
+    const next = Math.max(this.minPixelRatio, Math.min(this.maxPixelRatio, r));
+    if (Math.abs(next - this.pixelRatio) < 0.02) return;
+    this.pixelRatio = next;
+    this.renderer.setPixelRatio(next);
     this.resize();
+  }
+
+  setShadows(enabled) {
+    if (this.renderer.shadowMap.enabled === enabled) return;
+    this.renderer.shadowMap.enabled = enabled;
+    this.sun.castShadow = enabled && this.sun.visible;
+  }
+
+  /** Adaptive quality monitor driven by real frame times (not FPS spikes). */
+  recordFrame(dt) {
+    if (!this._perf) this._perf = { acc: 0, frames: 0, cooldown: 0, good: 0 };
+    if (!(dt > 0.001) || dt > 0.5) return;
+    const p = this._perf;
+    p.acc += dt;
+    p.frames++;
+    if (p.acc < 0.9) return;
+    const avg = p.acc / p.frames;
+    p.acc = 0;
+    p.frames = 0;
+    if (p.cooldown > 0) {
+      p.cooldown--;
+      return;
+    }
+    if (avg > 1 / 34) {
+      // Sustained below ~34 fps: lower resolution first, then shadows/lamps.
+      p.good = 0;
+      if (this.pixelRatio > this.minPixelRatio + 0.01) {
+        this.setPixelRatio(this.pixelRatio - 0.12);
+        p.cooldown = 1;
+      } else if (this.renderer.shadowMap.enabled) {
+        this.setShadows(false);
+        p.cooldown = 2;
+      } else if (this.city) {
+        this.city.setQuality('low');
+      }
+    } else if (avg < 1 / 54) {
+      p.good++;
+      if (p.good >= 3 && this.pixelRatio < this.maxPixelRatio - 0.01) {
+        this.setPixelRatio(this.pixelRatio + 0.05);
+        this.good = 0;
+        p.cooldown = 2;
+      }
+    }
   }
 
   resize() {
@@ -221,7 +270,7 @@ export class World {
     this.sun.intensity = 3.1 * smoothDay * (0.55 + 0.45 * sunHeight);
     this.sun.color.copy(C(0xffb070)).lerp(C(0xfff3e0), clamp(elev / 0.35, 0, 1));
     this.sun.visible = smoothDay > 0.02;
-    this.sun.castShadow = this.sun.visible;
+    this.sun.castShadow = this.sun.visible && this.renderer.shadowMap.enabled;
 
     this.moon.intensity = 0.85 * nightF;
     this.moon.visible = nightF > 0.05;
