@@ -202,15 +202,28 @@ class App {
   /* ------------------------------------------------------------- modals */
 
   openInventory() {
-    if (this.state !== 'playing' || this.modal || !this.rt) return;
+    if (this.state !== 'playing' || !this.rt) return;
+    // BAG acts as a toggle: tapping it again closes the overlay.
+    if (this.modal === 'inventory') {
+      this.closeModal();
+      return;
+    }
+    if (this.modal) return;
     this.modal = 'inventory';
-    this.rt.paused = true;
-    this.input.setEnabled(false);
+    // Live overlay: the mission keeps running and controls stay enabled so items
+    // can be selected and used while walking, running and rotating the camera.
     this.ui.showInventory(this.rt);
   }
 
   openPause() {
-    if (this.state !== 'playing' || this.modal || !this.rt) return;
+    if (this.state !== 'playing' || !this.rt) return;
+    if (this.modal === 'inventory') {
+      this.modal = null;
+      this.ui._closeModal();
+      if (this.active && this.active.mode === 'solo') this._saveSoloInventory();
+    } else if (this.modal) {
+      return;
+    }
     this.modal = 'pause';
     this.rt.paused = true;
     this.input.setEnabled(false);

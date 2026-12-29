@@ -26,6 +26,9 @@ export class InputController {
     this.lookPointerId = null;
     this.lastLookX = 0;
     this.lastLookY = 0;
+    this._lookBound = false;
+    // actions currently held down (attack / interact) for continuous use while moving
+    this.held = {};
 
     this._onKeyDown = (e) => this.handleKey(e, true);
     this._onKeyUp = (e) => this.handleKey(e, false);
@@ -116,43 +119,57 @@ export class InputController {
   /* ------------------------------------------------------------ camera look */
 
   bindCanvasLook() {
+    if (this._lookBound) return;
+    this._lookBound = true;
     const c = this.canvas;
-    c.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!this.enabled) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        if (this.lookPointerId !== null) return;
-        this.lookPointerId = e.pointerId;
-        this.lastLookX = e.clientX;
-        this.lastLookY = e.clientY;
-        try {
-          c.setPointerCapture(e.pointerId);
-        } catch (_) {}
-      },
-      { passive: true }
-    );
-    c.addEventListener(
-      'pointermove',
-      (e) => {
-        if (e.pointerId !== this.lookPointerId) return;
-        const dx = e.clientX - this.lastLookX;
-        const dy = e.clientY - this.lastLookY;
-        this.lastLookX = e.clientX;
-        this.lastLookY = e.clientY;
-        this.lookDelta.x += dx;
-        this.lookDelta.y += dy;
-      },
-      { passive: true }
-    );
+
+    // Drag anywhere on the screen to look around: controls, hotbar and open panels
+    // are excluded so the joystick, action buttons and inventory stay usable while
+    // a second finger rotates the camera.
+    const isControl = (t) =>
+      !!(
+        t &&
+        t.closest &&
+        t.closest(
+          '.joystick, .action-cluster, .action-btn, .hotbar, [data-slot], [data-act], [data-pause], .hud-reset-btn, .modal, .mission-result, .cinematic, .cine-skip, [data-cine-skip], button, input, select, a, [data-nolook]'
+        )
+      );
+
+    const down = (e) => {
+      if (!this.enabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (this.lookPointerId !== null) return;
+      if (isControl(e.target)) return;
+      this.lookPointerId = e.pointerId;
+      this.lastLookX = e.clientX;
+      this.lastLookY = e.clientY;
+      try {
+        c.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    };
+    const move = (e) => {
+      if (e.pointerId !== this.lookPointerId) return;
+      const dx = e.clientX - this.lastLookX;
+      const dy = e.clientY - this.lastLookY;
+      this.lastLookX = e.clientX;
+      this.lastLookY = e.clientY;
+      this.lookDelta.x += dx;
+      this.lookDelta.y += dy;
+    };
     const end = (e) => {
       if (e.pointerId === this.lookPointerId) this.lookPointerId = null;
     };
-    c.addEventListener('pointerup', end);
-    c.addEventListener('pointercancel', end);
     c.addEventListener('lostpointercapture', end);
     // Prevent context menu on long-press (Android)
     c.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this._lookDown = down;
+    this._lookMove = move;
+    this._lookEnd = end;
+    window.addEventListener('pointerdown', down, { capture: true, passive: true });
+    window.addEventListener('pointermove', move, { passive: true });
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   }
 
   /* ------------------------------------------------------------ keyboard */
@@ -161,6 +178,7 @@ export class InputController {
     const code = e.code;
     if (down) this.keys.add(code);
     else this.keys.delete(code);
+    if (code === 'KeyF' || code === 'KeyJ') this.held.attack = down && this.enabled;
     if (!this.enabled || !down) return;
 
     const press = (name) => {
@@ -196,6 +214,19 @@ export class InputController {
 
   press(action) {
     this.actions[action] = true;
+  }
+
+  /** Mark an action as continuously held (used for attack/interact while moving). */
+  hold(action) {
+    this.held[action] = true;
+  }
+
+  unhold(action) {
+    this.held[action] = false;
+  }
+
+  isHeld(action) {
+    return !!this.held[action];
   }
 
   consume(action) {
@@ -244,11 +275,18 @@ export class InputController {
       this.lookDelta.y = 0;
       this.keys.clear();
       for (const k of Object.keys(this.actions)) this.actions[k] = false;
+      for (const k of Object.keys(this.held)) this.held[k] = false;
     }
   }
 
   dispose() {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
+    if (this._lookDown) {
+      window.removeEventListener('pointerdown', this._lookDown, { capture: true });
+      window.removeEventListener('pointermove', this._lookMove);
+      window.removeEventListener('pointerup', this._lookEnd);
+      window.removeEventListener('pointercancel', this._lookEnd);
+    }
   }
 }

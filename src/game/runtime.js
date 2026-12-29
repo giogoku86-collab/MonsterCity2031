@@ -422,8 +422,9 @@ export class MissionRuntime {
     // ---- one-shot actions
     if (input.consume('inventory')) this.app.openInventory();
     if (input.consume('pause')) this.app.openPause();
-    if (input.consume('attack')) this._attack();
+    if (input.consume('attack') || input.isHeld('attack')) this._attack();
     if (input.consume('interact')) this._interact();
+    else if (input.isHeld('interact')) this._interact(true);
 
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.swingT = Math.max(0, this.swingT - dt);
@@ -626,11 +627,12 @@ export class MissionRuntime {
 
   /* ------------------------------------------------------------ interact */
 
-  _interact() {
+  _interact(silent = false) {
     if (this._interactCd > 0 || this.ended || this.player.dead) return;
     const t = this.interactTarget;
     if (!t) {
-      this.app.toast('Nothing to interact with here.', 'warn');
+      if (!silent) this.app.toast('Nothing to interact with here.', 'warn');
+      this._interactCd = 0.25;
       return;
     }
     this._interactCd = 0.55;
@@ -644,6 +646,9 @@ export class MissionRuntime {
       }
     } else if (t.kind === 'rescue') {
       this._rescueSurvivor(t.sid);
+    } else if (t.kind === 'pickup') {
+      const pk = this.pickups.find((v) => v.pid === t.pid);
+      if (pk && !pk.taken) this._tryCollect(pk);
     }
   }
 
@@ -683,30 +688,52 @@ export class MissionRuntime {
     if (this.ended || this.player.dead) return;
 
     const o = this.objectives[this.objIndex];
-    if (!o || o.done) return;
     const px = this.player.pos.x;
     const pz = this.player.pos.z;
 
-    if (o.type === 'interact') {
-      const d = Math.hypot(o.x - px, o.z - pz);
-      if (d <= (o.r || INTERACT_DEFAULT_R)) {
-        this.interactTarget = { kind: 'interact', index: this.objIndex };
-        this.prompt = `INTERACT — ${o.label}`;
+    if (o && !o.done) {
+      if (o.type === 'interact') {
+        const d = Math.hypot(o.x - px, o.z - pz);
+        if (d <= (o.r || INTERACT_DEFAULT_R)) {
+          this.interactTarget = { kind: 'interact', index: this.objIndex };
+          this.prompt = `INTERACT — ${o.label}`;
+        }
+      } else if (o.type === 'rescue') {
+        let best = null;
+        let bd = SURVIVOR_RADIUS;
+        for (const s of this.survivors) {
+          if (s.rescued || s.obj !== this.objIndex) continue;
+          const d = Math.hypot(s.x - px, s.z - pz);
+          if (d < bd) {
+            bd = d;
+            best = s;
+          }
+        }
+        if (best) {
+          this.interactTarget = { kind: 'rescue', sid: best.sid, index: this.objIndex };
+          this.prompt = `RESCUE — ${best.name}`;
+        }
       }
-    } else if (o.type === 'rescue') {
+    }
+
+    // Pickups can also be grabbed with the INTERACT button (works while moving),
+    // in addition to the automatic walk-over collection.
+    if (!this.interactTarget) {
       let best = null;
-      let bd = SURVIVOR_RADIUS;
-      for (const s of this.survivors) {
-        if (s.rescued || s.obj !== this.objIndex) continue;
-        const d = Math.hypot(s.x - px, s.z - pz);
+      let bd = 3.4;
+      for (const pk of this.pickups) {
+        if (pk.taken) continue;
+        const po = pk.obj >= 0 ? this.objectives[pk.obj] : null;
+        if (po && (po.done || pk.obj !== this.objIndex)) continue;
+        const d = Math.hypot(pk.x - px, pk.z - pz);
         if (d < bd) {
           bd = d;
-          best = s;
+          best = pk;
         }
       }
       if (best) {
-        this.interactTarget = { kind: 'rescue', sid: best.sid, index: this.objIndex };
-        this.prompt = `RESCUE — ${best.name}`;
+        this.interactTarget = { kind: 'pickup', pid: best.pid };
+        this.prompt = `COLLECT — ${ITEMS[best.item] ? ITEMS[best.item].name : 'supply'}`;
       }
     }
   }
