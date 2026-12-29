@@ -505,8 +505,8 @@ body {
   top: calc(var(--safe-t) + 8px);
   left: calc(var(--safe-l) + 10px);
   right: calc(var(--safe-r) + 10px);
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: flex-start;
   gap: 8px;
 }
@@ -516,6 +516,7 @@ body {
   flex-direction: column;
   gap: 6px;
   width: min(44vw, 230px);
+  max-width: 100%;
   flex: 0 0 auto;
 }
 
@@ -553,9 +554,8 @@ body {
 @keyframes pulseBar { 50% { opacity: 0.55; } }
 
 .clock-panel {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  position: static;
+  justify-self: center;
   text-align: center;
   background: rgba(6, 12, 20, 0.6);
   border: 1px solid var(--line);
@@ -570,6 +570,7 @@ body {
 .clock-panel .phase { font-size: 10px; text-transform: uppercase; color: var(--muted); }
 
 .objectives {
+  justify-self: end;
   background: rgba(6, 12, 20, 0.72);
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
@@ -1151,4 +1152,35 @@ body {
   .action-btn { width: clamp(54px, 13vh, 72px); height: clamp(54px, 13vh, 72px); }
   .action-btn.attack { width: clamp(64px, 15vh, 84px); height: clamp(64px, 15vh, 84px); }
   .cinematic .cine-chapter { margin-top: 12vh; }
+}
+
+@media (max-width: 640px) {
+  .hud-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 8px;
+  }
+  .vitals {
+    flex: 0 0 auto;
+    width: calc(100% - 50px);
+    max-width: none;
+  }
+  .clock-panel {
+    order: 2;
+    flex: 0 0 auto;
+    align-self: flex-start;
+    padding: 4px 9px;
+    letter-spacing: 0;
+    font-size: 9px;
+  }
+  .clock-panel .time { font-size: 13px; }
+  .clock-panel .phase { font-size: 9px; }
+  .objectives {
+    order: 3;
+    flex: 1 1 0;
+    max-width: calc(100% - 146px);
+    min-width: 0;
+    margin-right: 0 !important;
+  }
 }
