@@ -43,8 +43,10 @@ export class Player {
     this.onGround = true;
     this.yaw = 0;
     this.camYaw = 0;
-    this.camPitch = 0.3;
+    this.camPitch = 0.02;
     this.radius = 0.46;
+    this.firstPerson = true;
+    this.eyeHeight = 1.66;
 
     this.hp = 100;
     this.maxHp = 100;
@@ -65,6 +67,8 @@ export class Player {
     this.actor = buildHumanoid({ ...playerLook(type), scale: 1 });
     this.group = this.actor.group;
     this.group.position.copy(this.pos);
+    // First-person view: the local avatar is never rendered in front of the camera.
+    this.group.visible = false;
     this.world.scene.add(this.group);
   }
 
@@ -91,7 +95,8 @@ export class Player {
     const look = input.consumeLook();
     if (!opts.lockCamera) {
       this.camYaw -= look.x * 0.0054;
-      this.camPitch = clamp(this.camPitch + look.y * 0.0042, -0.2, 1.02);
+      // First-person pitch: swipe up to look up, swipe down to look down.
+      this.camPitch = clamp(this.camPitch + look.y * 0.0042, -1.15, 1.15);
     }
 
     // ---- movement
@@ -131,6 +136,9 @@ export class Player {
       }
     }
 
+    // First-person: the body always faces where the camera looks.
+    this.yaw = this.camYaw;
+
     // ---- jump + gravity
     if (!frozen && !playerNoJump && input.consume('jump') && this.onGround) {
       this.velY = 8.6;
@@ -163,36 +171,28 @@ export class Player {
     this.updateCamera(dt, opts);
   }
 
-  updateCamera(dt, opts = {}) {
+  updateCamera() {
     const cam = this.world.camera;
-    const tx = this.pos.x;
-    const ty = this.pos.y + 1.42;
-    const tz = this.pos.z;
-
-    const fx = Math.sin(this.camYaw);
-    const fz = Math.cos(this.camYaw);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);
+    const fx = Math.sin(this.camYaw) * cp;
+    const fz = Math.cos(this.camYaw) * cp;
+    const fy = -sp;
 
-    // unit direction from target towards the camera
-    const bx = -fx * cp;
-    const bz = -fz * cp;
-    const dist = this.world.city.cameraDistance({ x: tx, z: tz }, bx, bz, this.camDist);
+    // First-person eye view: camera sits exactly where the character's eyes are.
+    // A small head bob while walking keeps movement readable without moving the view far.
+    const bob = this.onGround ? Math.sin(this.phase * 1.1) * 0.045 * this.moveAmt : 0;
+    const eyeX = this.pos.x;
+    const eyeY = this.pos.y + this.eyeHeight + bob;
+    const eyeZ = this.pos.z;
 
-    const px = tx + bx * dist;
-    const pz = tz + bz * dist;
-    const py = Math.max(0.55, ty + sp * dist + 0.35);
-
-    if (!this._camInit) {
-      cam.position.set(px, py, pz);
-      this._camInit = true;
-    } else {
-      const k = 1 - Math.exp(-dt * 20);
-      cam.position.x += (px - cam.position.x) * k;
-      cam.position.y += (py - cam.position.y) * k;
-      cam.position.z += (pz - cam.position.z) * k;
+    cam.position.set(eyeX, eyeY, eyeZ);
+    cam.lookAt(eyeX + fx, eyeY + fy, eyeZ + fz);
+    if (Math.abs(cam.fov - 78) > 0.5) {
+      cam.fov = 78;
+      cam.updateProjectionMatrix();
     }
-    cam.lookAt(tx + fx * 1.6, ty + 0.2, tz + fz * 1.6);
+    this._camInit = true;
   }
 
   teleport(x, z, yaw = null) {
@@ -219,8 +219,9 @@ export class Player {
     this.hp = Math.min(this.maxHp, this.hp + amount);
   }
 
-  setVisible(v) {
-    this.group.visible = v;
+  setVisible() {
+    // Exclusive first-person view: the local avatar stays hidden in every mode.
+    this.group.visible = false;
   }
 
   reset() {
