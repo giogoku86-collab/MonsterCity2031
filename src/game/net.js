@@ -106,10 +106,13 @@ export class Net {
         resolve(ok);
       };
       const onConnect = () => finish(true);
-      const onError = () => finish(false);
+      // A single connect_error can be transient (mobile network switch, proxy
+      // hiccup). Keep waiting: Socket.IO reconnection will retry until the
+      // overall timeout expires.
+      const onError = () => {};
       const timer = setTimeout(() => finish(false), timeoutMs);
-      socket.once('connect', onConnect);
-      socket.once('connect_error', onError);
+      socket.on('connect', onConnect);
+      socket.on('connect_error', onError);
     });
   }
 
