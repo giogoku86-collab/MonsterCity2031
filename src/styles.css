@@ -508,14 +508,15 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
 }
 
 .vitals {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: min(52vw, 270px);
+  width: min(44vw, 230px);
+  flex: 0 0 auto;
 }
 
 .bar-row {
@@ -546,7 +547,7 @@ body {
 }
 .bar.hp { height: 17px; border-color: rgba(255, 255, 255, 0.34); box-shadow: 0 0 10px rgba(255, 90, 70, 0.3); }
 .bar.hp > i { background: linear-gradient(90deg, #ff5b4d, #ff9f43); }
-[data-hp-text] { min-width: 68px !important; font-weight: 800; font-size: 12px; color: #ffd9c7; }
+[data-hp-text] { min-width: 58px !important; font-weight: 800; font-size: 11px; color: #ffd9c7; white-space: nowrap; }
 .bar.stam > i { background: linear-gradient(90deg, #35d6ff, #7ae8ff); }
 .bar.hp.low > i { background: linear-gradient(90deg, #ff2d2d, #ff6b3d); animation: pulseBar 0.9s infinite; }
 @keyframes pulseBar { 50% { opacity: 0.55; } }
@@ -574,8 +575,11 @@ body {
   border-left: 3px solid var(--accent);
   border-radius: 10px;
   padding: 8px 12px;
-  max-width: min(56vw, 360px);
-  font-size: 12px;
+  max-width: min(46vw, 320px);
+  padding: 8px 10px;
+  font-size: 11px;
+  min-width: 0;
+  flex: 0 1 auto;
   line-height: 1.4;
   backdrop-filter: blur(4px);
 }
