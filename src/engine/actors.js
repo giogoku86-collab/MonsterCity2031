@@ -7,6 +7,20 @@
 import * as THREE from 'three';
 
 const materialCache = new Map();
+const geometryCache = new Map();
+
+// Shared primitive geometry cache: actors are spawned/despawned constantly, so
+// reusing buffers avoids allocations and GPU uploads on every zombie.
+function cachedGeo(key, factory) {
+  if (!geometryCache.has(key)) geometryCache.set(key, factory());
+  return geometryCache.get(key);
+}
+function boxGeo(w, h, d) {
+  return cachedGeo(`b:${w.toFixed(3)}|${h.toFixed(3)}|${d.toFixed(3)}`, () => new THREE.BoxGeometry(w, h, d));
+}
+function coneGeo(r, h, seg) {
+  return cachedGeo(`c:${r.toFixed(3)}|${h.toFixed(3)}|${seg}`, () => new THREE.ConeGeometry(r, h, seg));
+}
 
 export function plainMat(color, roughness = 0.82, metalness = 0.05, extra = {}) {
   const key = `${color}|${roughness}|${metalness}|${JSON.stringify(extra)}`;
@@ -17,18 +31,19 @@ export function plainMat(color, roughness = 0.82, metalness = 0.05, extra = {}) 
 }
 
 function emissiveMat(color, emissive, intensity = 1.4) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    emissive,
-    emissiveIntensity: intensity,
-    roughness: 0.4,
-  });
+  const key = `e:${color}|${emissive}|${intensity}`;
+  if (!materialCache.has(key)) {
+    materialCache.set(key, new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: intensity, roughness: 0.4 }));
+  }
+  return materialCache.get(key);
 }
 
-function mesh(geo, mat, x = 0, y = 0, z = 0) {
+function mesh(geo, mat, x = 0, y = 0, z = 0, cast = false) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
-  m.castShadow = true;
+  // Only core body parts cast shadows; small details are skipped to keep the
+  // shadow pass cheap during horde fights and on mobile GPUs.
+  m.castShadow = cast;
   return m;
 }
 
@@ -68,34 +83,34 @@ export function buildHumanoid(cfg = {}) {
   const mats = [skinMat, shirtMat, pantsMat, shoeMat];
 
   // torso
-  const torso = mesh(new THREE.BoxGeometry(0.6 * bulk, 0.74, 0.32 * bulk), shirtMat, 0, 1.16, 0);
+  const torso = mesh(boxGeo(0.6 * bulk, 0.74, 0.32 * bulk), shirtMat, 0, 1.16, 0, true);
   body.add(torso);
   if (vest !== null) {
     const vestMat = plainMat(vest, 0.7, 0.15);
     mats.push(vestMat);
-    body.add(mesh(new THREE.BoxGeometry(0.66 * bulk, 0.5, 0.38 * bulk), vestMat, 0, 1.2, 0));
+    body.add(mesh(boxGeo(0.66 * bulk, 0.5, 0.38 * bulk), vestMat, 0, 1.2, 0));
   }
   // hips
-  body.add(mesh(new THREE.BoxGeometry(0.56 * bulk, 0.22, 0.3 * bulk), pantsMat, 0, 0.83, 0));
+  body.add(mesh(boxGeo(0.56 * bulk, 0.22, 0.3 * bulk), pantsMat, 0, 0.83, 0));
 
   // head group
   const head = new THREE.Group();
   head.position.set(0, 1.62, 0);
   body.add(head);
-  const headMesh = mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), skinMat, 0, 0.12, 0);
+  const headMesh = mesh(boxGeo(0.3, 0.3, 0.3), skinMat, 0, 0.12, 0, true);
   head.add(headMesh);
   // neck
-  body.add(mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), skinMat, 0, 1.5, 0));
+  body.add(mesh(boxGeo(0.16, 0.12, 0.16), skinMat, 0, 1.5, 0));
 
   // eyes
   if (eyeEmissive !== null) {
     const em = emissiveMat(0x111111, eyeEmissive, 2.6);
-    const eyeGeo = new THREE.BoxGeometry(0.07, 0.05, 0.04);
+    const eyeGeo = boxGeo(0.07, 0.05, 0.04);
     head.add(mesh(eyeGeo, em, -0.085, 0.15, 0.155));
     head.add(mesh(eyeGeo, em, 0.085, 0.15, 0.155));
   } else {
     const eyeMat = plainMat(eyeColor ?? 0x16181c, 0.4);
-    const eyeGeo = new THREE.BoxGeometry(0.055, 0.045, 0.03);
+    const eyeGeo = boxGeo(0.055, 0.045, 0.03);
     head.add(mesh(eyeGeo, eyeMat, -0.08, 0.14, 0.155));
     head.add(mesh(eyeGeo, eyeMat, 0.08, 0.14, 0.155));
   }
@@ -105,20 +120,20 @@ export function buildHumanoid(cfg = {}) {
     const hm = plainMat(hat.color ?? 0x1c2740, 0.8);
     mats.push(hm);
     if (hat.type === 'cap') {
-      head.add(mesh(new THREE.BoxGeometry(0.34, 0.1, 0.34), hm, 0, 0.29, 0));
-      head.add(mesh(new THREE.BoxGeometry(0.3, 0.04, 0.18), hm, 0, 0.24, 0.2));
+      head.add(mesh(boxGeo(0.34, 0.1, 0.34), hm, 0, 0.29, 0));
+      head.add(mesh(boxGeo(0.3, 0.04, 0.18), hm, 0, 0.24, 0.2));
     } else if (hat.type === 'helmet') {
-      head.add(mesh(new THREE.BoxGeometry(0.37, 0.17, 0.37), hm, 0, 0.3, 0));
+      head.add(mesh(boxGeo(0.37, 0.17, 0.37), hm, 0, 0.3, 0));
     } else if (hat.type === 'hood') {
-      head.add(mesh(new THREE.BoxGeometry(0.36, 0.2, 0.36), hm, 0, 0.2, -0.04));
-      body.add(mesh(new THREE.BoxGeometry(0.5, 0.24, 0.16), hm, 0, 1.46, -0.13));
+      head.add(mesh(boxGeo(0.36, 0.2, 0.36), hm, 0, 0.2, -0.04));
+      body.add(mesh(boxGeo(0.5, 0.24, 0.16), hm, 0, 1.46, -0.13));
     }
   }
 
   if (backpack !== null) {
     const bm = plainMat(backpack, 0.85);
     mats.push(bm);
-    body.add(mesh(new THREE.BoxGeometry(0.44, 0.52, 0.2), bm, 0, 1.2, -0.28));
+    body.add(mesh(boxGeo(0.44, 0.52, 0.2), bm, 0, 1.2, -0.28));
   }
 
   // arms
@@ -132,13 +147,13 @@ export function buildHumanoid(cfg = {}) {
     [armL, -1],
     [armR, 1],
   ]) {
-    const upper = mesh(new THREE.BoxGeometry(0.16, armLen, 0.18), shirtMat, 0, -armLen / 2, 0);
+    const upper = mesh(boxGeo(0.16, armLen, 0.18), shirtMat, 0, -armLen / 2, 0, true);
     arm.add(upper);
-    const hand = mesh(new THREE.BoxGeometry(0.17, 0.16, 0.19), skinMat, 0, -armLen - 0.06, 0);
+    const hand = mesh(boxGeo(0.17, 0.16, 0.19), skinMat, 0, -armLen - 0.06, 0);
     arm.add(hand);
     if (spikes) {
       const sm = plainMat(0x5a1f22, 0.6, 0.2);
-      const cone = mesh(new THREE.ConeGeometry(0.1, 0.42, 5), sm, side * 0.06, 0.08, 0);
+      const cone = mesh(coneGeo(0.1, 0.42, 5), sm, side * 0.06, 0.08, 0);
       cone.rotation.z = side * 0.4;
       arm.add(cone);
     }
@@ -151,14 +166,14 @@ export function buildHumanoid(cfg = {}) {
   const legR = new THREE.Group();
   legR.position.set(0.17 * bulk, 0.8, 0);
   for (const leg of [legL, legR]) {
-    leg.add(mesh(new THREE.BoxGeometry(0.22 * bulk, 0.66, 0.24 * bulk), pantsMat, 0, -0.33, 0));
-    leg.add(mesh(new THREE.BoxGeometry(0.24 * bulk, 0.14, 0.32 * bulk), shoeMat, 0, -0.7, 0.04));
+    leg.add(mesh(boxGeo(0.22 * bulk, 0.66, 0.24 * bulk), pantsMat, 0, -0.33, 0, true));
+    leg.add(mesh(boxGeo(0.24 * bulk, 0.14, 0.32 * bulk), shoeMat, 0, -0.7, 0.04));
     body.add(leg);
   }
 
   if (torn) {
     const tm = plainMat(0x4a5550, 0.95);
-    body.add(mesh(new THREE.BoxGeometry(0.5, 0.12, 0.34), tm, 0.05, 1.36, 0));
+    body.add(mesh(boxGeo(0.5, 0.12, 0.34), tm, 0.05, 1.36, 0));
   }
 
   root.scale.setScalar(scale);
