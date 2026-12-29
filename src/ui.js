@@ -178,6 +178,12 @@ export class UIController {
   /** Called every frame by the app while a mission is running. */
   updateHud(rt) {
     if (!rt || !this.hudEl) return;
+    // Throttle HUD DOM work (~22 Hz max): the simulation stays 60 fps while
+    // text/layout writes no longer trigger a style recalc on every frame.
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!this._hudDirty && now - (this._hudT || 0) < 45) return;
+    this._hudT = now;
+    this._hudDirty = false;
     const h = rt.getHud();
     const r = this.refs;
     this._refreshLiveInventory(rt, h);
@@ -185,7 +191,7 @@ export class UIController {
     const hpPct = Math.max(0, Math.min(100, (h.hp / (h.maxHp || 100)) * 100));
     r.hpFill.style.width = `${hpPct}%`;
     r.hpBar.classList.toggle('low', hpPct < 30);
-    r.hpText.textContent = `${h.hp}`;
+    r.hpText.textContent = `${h.hp} / ${h.maxHp || 100}`;
     r.stamFill.style.width = `${Math.max(0, Math.min(100, (h.stamina / (h.staminaMax || 100)) * 100))}%`;
     r.hungerFill.style.width = `${Math.max(0, Math.min(100, h.hunger))}%`;
     r.thirstFill.style.width = `${Math.max(0, Math.min(100, h.thirst))}%`;

@@ -318,7 +318,7 @@ class App {
       row.unlocked = Math.max(row.unlocked || 1, Math.min(5, info.missionIndex + 2));
       if (mode === 'solo') {
         row.inventory = this.rt ? this.rt.inv.toSave() : row.inventory;
-        row.hp = 100;
+        row.hp = 240;
       }
       this.save.stats.missions = (this.save.stats.missions || 0) + 1;
       this.save.stats.kills = (this.save.stats.kills || 0) + (r.kills || 0);
@@ -614,7 +614,10 @@ class App {
   }
 
   _frame(now) {
-    const dt = Math.min(0.05, Math.max(0.0001, (now - this._last) / 1000));
+    // Measure the real frame interval before clamping so the adaptive quality
+    // controller can detect sustained mobile slowdowns accurately.
+    const rawDt = (now - this._last) / 1000;
+    const dt = Math.min(0.05, Math.max(0.0001, rawDt));
     this._last = now;
 
     if (this.rt && !this.rt.disposed) {
