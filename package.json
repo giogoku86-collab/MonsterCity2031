@@ -1,0 +1,25 @@
+{
+  "name": "monster-city-2031-survival",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MONSTER CITY 2031 SURVIVAL - 3D open-world mobile survival game",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node scripts/smoke-test.js"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}
