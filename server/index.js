@@ -83,11 +83,12 @@ function leaveCurrentRoom(socket) {
   const code = socketRoom.get(socket.id);
   if (!code) return;
   const room = rooms.get(code);
+  // Resolve the peer BEFORE removing our mapping, otherwise peerOf() returns null.
+  const peer = peerOf(socket);
   socketRoom.delete(socket.id);
   socket.leave(`room:${code}`);
   if (!room) return;
 
-  const peer = peerOf(socket);
   if (room.hostId === socket.id) {
     // Host left: the room closes for everyone.
     if (peer) {
