@@ -6,7 +6,6 @@ export default defineConfig({
     outDir: 'dist',
     target: 'es2020',
     sourcemap: false,
-    minify: 'esbuild',
     chunkSizeWarningLimit: 2500,
   },
   server: {
