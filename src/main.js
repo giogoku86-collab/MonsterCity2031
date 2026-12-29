@@ -444,10 +444,10 @@ class App {
     });
   }
 
-  openLobby() {
+  openLobby(opts = {}) {
     this._showScreenState('lobby');
     this.lobby = { campaign: 'police', mission: 0 };
-    this.ui.showLobby();
+    this.ui.showLobby(opts);
   }
 
   _readLobbyFromRoom(room) {
@@ -576,8 +576,35 @@ class App {
 
   /* ------------------------------------------------------------- frame loop */
 
+  async _handleInviteLink() {
+    let url;
+    try {
+      url = new URL(window.location.href);
+    } catch {
+      return;
+    }
+    const raw = url.searchParams.get('room');
+    if (!raw) return;
+    const code = String(raw).replace(/\D/g, '');
+    // Remove the invite parameter so leaving/refreshing does not auto-join again.
+    try {
+      url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch { /* ignore */ }
+    if (!/^\d{4}$/.test(code)) {
+      this.openLobby({ prefill: code.slice(0, 4), status: 'Invalid invite link — check the 4-digit code.', statusColor: 'var(--danger)' });
+      return;
+    }
+    this.openLobby({ prefill: code, status: 'Joining private room…' });
+    const res = await this.joinRoom(code);
+    if (!res || !res.ok) {
+      this.ui.setPreRoomStatus(this.ui.friendlyError(res && res.error), 'var(--danger)');
+    }
+  }
+
   start() {
     this.ui.showMainMenu();
+    this._handleInviteLink();
     this._last = performance.now();
     const loop = (now) => {
       this._frame(now);

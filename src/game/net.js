@@ -44,7 +44,14 @@ export class Net {
       if (!this.socket.connected) this.socket.connect();
       return;
     }
-    this.socket = io({ transports: ['websocket', 'polling'], reconnection: true, timeout: 8000 });
+    // Start with HTTP long-polling (works through proxies that reject WebSocket
+    // upgrades) and upgrade to WebSocket automatically when it is available.
+    this.socket = io({
+      transports: ['polling', 'websocket'],
+      tryAllTransports: true,
+      reconnection: true,
+      timeout: 8000,
+    });
 
     this.socket.on('connect', () => {
       this.connected = true;
@@ -82,6 +89,30 @@ export class Net {
     this.socket.on('game_event', (d) => this._emit('game_event', d));
   }
 
+  _waitForConnection(timeoutMs = 9000) {
+    if (this.socket && this.socket.connected) return Promise.resolve(true);
+    this.connect();
+    const socket = this.socket;
+    if (!socket) return Promise.resolve(false);
+    if (socket.connected) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        socket.off('connect', onConnect);
+        socket.off('connect_error', onError);
+        resolve(ok);
+      };
+      const onConnect = () => finish(true);
+      const onError = () => finish(false);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      socket.once('connect', onConnect);
+      socket.once('connect_error', onError);
+    });
+  }
+
   _call(event, payload) {
     return new Promise((resolve) => {
       if (!this.socket) return resolve({ ok: false, error: 'not_connected' });
@@ -110,7 +141,8 @@ export class Net {
   }
 
   async createRoom() {
-    this.connect();
+    const online = await this._waitForConnection();
+    if (!online) return { ok: false, error: 'connection_error' };
     const res = await this._call('create_room', {});
     if (res.ok) {
       this.code = res.code;
@@ -122,7 +154,8 @@ export class Net {
   }
 
   async joinRoom(code) {
-    this.connect();
+    const online = await this._waitForConnection();
+    if (!online) return { ok: false, error: 'connection_error' };
     const res = await this._call('join_room', { code: String(code || '').trim() });
     if (res.ok) {
       this.code = res.code;

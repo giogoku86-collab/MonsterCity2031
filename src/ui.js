@@ -716,17 +716,56 @@ export class UIController {
 
   /* ------------------------------------------------------------------ multiplayer lobby */
 
-  showLobby() {
+  showLobby(opts = {}) {
     this.hideScreens();
     this.showHud(false);
-    this.renderLobby();
+    this.renderLobby(opts);
   }
 
-  renderLobby() {
+  _inviteLink(code) {
+    try {
+      const url = new URL(window.location.href);
+      url.search = '';
+      url.hash = '';
+      url.searchParams.set('room', code);
+      return url.toString();
+    } catch {
+      return `${window.location.origin}${window.location.pathname}?room=${code}`;
+    }
+  }
+
+  async _copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch { /* fall through to legacy copy */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  setPreRoomStatus(txt, color = 'var(--accent-2)') {
+    if (typeof this._mpStatus === 'function') this._mpStatus(txt, color);
+  }
+
+  renderLobby(preRoomOpts = {}) {
     const app = this.app;
     const net = app.net;
     if (!net.code || !net.room) {
-      this._renderPreRoom();
+      this._renderPreRoom(preRoomOpts);
       return;
     }
     const room = net.room;
@@ -740,6 +779,7 @@ export class UIController {
     const cfg = app.lobby;
     const camp = getCampaign('mp', cfg.campaign);
     const mission = camp.missions[cfg.mission] || camp.missions[0];
+    const invite = this._inviteLink(net.code);
 
     let setupHtml = '';
     if (role === 'host') {
@@ -788,6 +828,12 @@ export class UIController {
         <div class="panel" style="text-align:center">
           <h3>SHARE THIS CODE WITH YOUR FRIEND</h3>
           <div class="room-code-big">${esc(net.code)}</div>
+          ${role === 'host' ? `
+          <div class="invite-link-row">
+            <input class="invite-link-input" type="text" readonly value="${esc(invite)}" aria-label="Invite link" data-mp-invite>
+            <button class="btn" type="button" data-mp-copy style="width:auto;flex:0 0 auto;padding:10px 14px">COPY LINK</button>
+          </div>
+          <p style="margin-bottom:12px;font-size:11px;color:var(--muted)">Your friend can also open this link to join automatically.</p>` : ''}
           <p style="margin-bottom:10px">Private room for exactly two players. Nobody else can join once your friend is in.</p>
           <div class="player-slot"><span><span class="dot"></span>YOU · ${role === 'host' ? 'HOST (POLIZIOTTO)' : 'GUEST (RIBELLE)'}</span><span style="color:var(--accent)">${role.toUpperCase()}</span></div>
           <div class="player-slot ${peerConnected ? '' : 'empty'}"><span><span class="dot"></span>${peerConnected ? 'FRIEND CONNECTED' : 'WAITING FOR FRIEND…'}</span><span>${peerConnected ? 'READY' : 'EMPTY SLOT'}</span></div>
@@ -801,6 +847,13 @@ export class UIController {
       if (e.target.closest('[data-mp-leave]')) {
         app.audio.playUI();
         app.leaveRoom();
+        return;
+      }
+      if (e.target.closest('[data-mp-copy]')) {
+        app.audio.playUI();
+        this._copyText(this._inviteLink(net.code)).then((ok) => {
+          this.toast(ok ? 'Invite link copied — send it to your friend.' : 'Copy failed — share the 4-digit code instead.', ok ? 'good' : 'warn');
+        });
         return;
       }
       if (role !== 'host') return;
@@ -827,8 +880,9 @@ export class UIController {
     });
   }
 
-  _renderPreRoom() {
+  _renderPreRoom(opts = {}) {
     const soundOn = this.app.save.settings.sound;
+    const prefill = String(opts.prefill || '').replace(/\D/g, '').slice(0, 4);
     const el = this._setScreen(`
       <div class="top-bar">
         <button class="back-btn" type="button" data-back aria-label="Back">←</button>
@@ -847,7 +901,7 @@ export class UIController {
           <h3>JOIN A FRIEND</h3>
           <p>Enter the 4-digit code your friend gave you.</p>
           <div class="code-input-row">
-            ${[0, 1, 2, 3].map(() => '<input class="code-digit" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" data-code aria-label="Room code digit">').join('')}
+            ${[0, 1, 2, 3].map((i) => `<input class="code-digit" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" data-code aria-label="Room code digit" value="${esc(prefill[i] || '')}">`).join('')}
           </div>
           <button class="btn" type="button" data-mp="join" style="width:100%">JOIN WITH CODE</button>
         </div>
@@ -877,6 +931,7 @@ export class UIController {
       }
     };
     this._mpStatus = setStatus;
+    if (opts.status) setStatus(opts.status, opts.statusColor || 'var(--accent-2)');
 
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-back]')) {

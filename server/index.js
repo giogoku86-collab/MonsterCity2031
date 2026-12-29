@@ -3,6 +3,7 @@ import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { randomInt } from 'node:crypto';
 import { Server } from 'socket.io';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +36,7 @@ const MAX_PLAYERS = 2;
 
 function makeRoomCode() {
   for (let attempt = 0; attempt < 500; attempt++) {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
+    const code = String(randomInt(1000, 10000));
     if (!rooms.has(code)) return code;
   }
   // Fallback: linear scan (never reached in practice)

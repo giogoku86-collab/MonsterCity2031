@@ -101,7 +101,7 @@ function emitAck(socket, event, payload, ms = 4000) {
 }
 function connect(url) {
   return new Promise((resolve, reject) => {
-    const s = io(url, { transports: ['websocket'], reconnection: false, timeout: 4000 });
+    const s = io(url, { transports: ['polling', 'websocket'], tryAllTransports: true, reconnection: false, timeout: 4000 });
     const t = setTimeout(() => reject(new Error('connect timeout')), 5000);
     s.once('connect', () => {
       clearTimeout(t);
@@ -165,6 +165,13 @@ async function testServer() {
     ok(spa.status === 200, 'SPA fallback serves index.html');
 
     console.log('\n# Private rooms (socket.io, 3 live clients)');
+    const tempSockets = await Promise.all(Array.from({ length: 6 }, () => connect(base)));
+    const tempRooms = await Promise.all(tempSockets.map((s) => emitAck(s, 'create_room', {})));
+    const tempCodes = new Set(tempRooms.map((r) => r.code));
+    ok(tempRooms.every((r) => r.ok && /^\d{4}$/.test(r.code || '')) && tempCodes.size === 6, '6 concurrent rooms get unique 4-digit codes');
+    tempSockets.forEach((s) => s.close());
+    await sleep(100);
+
     const a = await connect(base);
     const b = await connect(base);
     const c = await connect(base);
