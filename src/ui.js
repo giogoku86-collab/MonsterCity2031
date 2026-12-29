@@ -530,7 +530,12 @@ export class UIController {
       </div>`;
     this.root.appendChild(el);
     this.modalEl = el;
-    el.addEventListener('click', (e) => {
+    // Immediate pointerdown handling: items, quick slots, USE/DROP and CLOSE all
+    // respond while another finger is still holding the joystick or dragging the view.
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
       if (e.target.closest('[data-inv-close]')) {
         this.app.audio.playUI();
         this.app.closeModal();
