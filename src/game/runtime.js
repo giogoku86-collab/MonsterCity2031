@@ -134,7 +134,7 @@ export class MissionRuntime {
     this._surviveSpawnT = 0;
     this._spawnT = 6;
 
-    this.peerHp = { hp: 100, maxHp: 100, dead: false };
+    this.peerHp = { hp: 240, maxHp: 240, dead: false };
     this.remote = null;
     this._unsubs = [];
 
@@ -370,8 +370,8 @@ export class MissionRuntime {
       }),
       peer: this.multiplayer
         ? {
-            hp: Math.max(0, Math.round(this.remote ? this.remote.hp : 100)),
-            maxHp: this.remote ? this.remote.maxHp : 100,
+            hp: Math.max(0, Math.round(this.remote ? this.remote.hp : 240)),
+            maxHp: this.remote ? this.remote.maxHp : 240,
             dead: this.remote ? this.remote.dead : false,
           }
         : null,
@@ -504,7 +504,8 @@ export class MissionRuntime {
 
   _hurt(dmg, source = null) {
     if (this.ended || this.player.dead) return;
-    const died = this.player.takeDamage(dmg);
+    // Reinforced resistance: incoming zombie/monster damage is reduced to 55%.
+    const died = this.player.takeDamage(dmg * 0.55);
     this._stepT = 0.2;
     this.hurtFlash = 0.55;
     this.audio.playHurt();

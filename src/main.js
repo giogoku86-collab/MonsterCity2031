@@ -641,6 +641,7 @@ class App {
       try { this.world.update(dt, { x: cam ? cam.position.x * 0.2 : 0, z: cam ? cam.position.z * 0.2 : 0 }); } catch { /* ignore */ }
     }
     try { this.world.render(); } catch (err) { console.error('[world] render error', err); }
+    if (this.world.recordFrame) this.world.recordFrame(rawDt);
   }
 }
 

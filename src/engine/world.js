@@ -198,7 +198,7 @@ export class World {
       p.good++;
       if (p.good >= 3 && this.pixelRatio < this.maxPixelRatio - 0.01) {
         this.setPixelRatio(this.pixelRatio + 0.05);
-        this.good = 0;
+        p.good = 0;
         p.cooldown = 2;
       }
     }
