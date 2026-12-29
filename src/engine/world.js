@@ -50,7 +50,8 @@ export class World {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0x9fb2c6, 35, 240);
 
-    this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 600);
+    // First-person FOV (eye-level view).
+    this.camera = new THREE.PerspectiveCamera(78, 1, 0.1, 600);
     this.camera.position.set(0, 6, -10);
 
     // ---------- lights

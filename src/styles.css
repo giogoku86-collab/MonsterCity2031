@@ -738,7 +738,54 @@ body {
 }
 .slot.empty { opacity: 0.5; }
 
+/* ---------------------------------------------------------------- first-person HUD */
+
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4), 0 0 12px rgba(53, 214, 255, 0.6);
+  pointer-events: none;
+  z-index: 12;
+}
+
 /* ---------------------------------------------------------------- inventory modal */
+
+/* Live inventory overlay: does not pause the mission, block the 3D view, or cover the
+   joystick / action buttons, so items can be selected and used while moving. */
+.modal[data-modal="inventory"] {
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: none;
+  align-items: flex-start;
+  padding: calc(var(--safe-t) + 92px) calc(var(--safe-r) + 10px) calc(var(--safe-b) + 172px)
+    calc(var(--safe-l) + 10px);
+  animation: none;
+}
+
+.modal[data-modal="inventory"] .modal-panel {
+  pointer-events: auto;
+  width: min(540px, 100%);
+  max-height: 44vh;
+  animation: none;
+  background: linear-gradient(180deg, rgba(10, 18, 28, 0.95), rgba(6, 10, 16, 0.96));
+}
+
+.modal[data-modal="inventory"] .modal-body {
+  max-height: none;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.modal[data-modal="inventory"] .btn,
+.modal[data-modal="inventory"] .inv-cell {
+  touch-action: manipulation;
+}
 
 .modal {
   position: absolute;

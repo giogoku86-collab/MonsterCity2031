@@ -65,6 +65,7 @@ export class UIController {
     el.className = 'hud hidden';
     el.id = 'hud';
     el.innerHTML = `
+      <div class="crosshair" data-crosshair aria-hidden="true"></div>
       <div class="hud-top">
         <div class="vitals">
           <div class="bar-row"><span style="min-width:22px">HP</span><div class="bar hp" data-hp-bar><i data-hp-fill></i></div><span data-hp-text style="min-width:28px;text-align:right">100</span></div>
@@ -121,17 +122,35 @@ export class UIController {
         e.stopPropagation();
         this.app.audio.playUI();
         input.press(act);
+        // ATTACK / INTERACT stay active while the finger is held down (and while
+        // the other thumb keeps moving or drags the camera).
+        if (act === 'attack' || act === 'interact') {
+          input.hold(act);
+          try {
+            btn.setPointerCapture(e.pointerId);
+          } catch (_) {}
+        }
       });
+      const release = (e) => {
+        if (act === 'attack' || act === 'interact') input.unhold(act);
+        if (e && e.cancelable) e.preventDefault();
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', () => input.unhold(act));
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
-    el.querySelector('[data-pause]').addEventListener('click', (e) => {
+    el.querySelector('[data-pause]').addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       this.app.audio.playUI();
       this.app.openPause();
     });
-    r.hotbar.addEventListener('click', (e) => {
+    r.hotbar.addEventListener('pointerdown', (e) => {
       const s = e.target.closest('[data-slot]');
       if (!s || !this.app.rt) return;
+      e.preventDefault();
+      e.stopPropagation();
       this.app.audio.playUI();
       this.app.rt.useSlot(Number(s.dataset.slot));
     });
@@ -161,6 +180,7 @@ export class UIController {
     if (!rt || !this.hudEl) return;
     const h = rt.getHud();
     const r = this.refs;
+    this._refreshLiveInventory(rt, h);
 
     const hpPct = Math.max(0, Math.min(100, (h.hp / (h.maxHp || 100)) * 100));
     r.hpFill.style.width = `${hpPct}%`;
@@ -491,8 +511,9 @@ export class UIController {
     this._closeModal();
     this._invRt = rt;
     this._invSel = null;
+    this._invSig = '';
     const el = document.createElement('div');
-    el.className = 'modal';
+    el.className = 'modal inv-live';
     el.setAttribute('data-modal', 'inventory');
     el.innerHTML = `
       <div class="modal-panel">
@@ -536,6 +557,19 @@ export class UIController {
         this._invAction(act.dataset.invAct);
       }
     });
+    this._renderInventory();
+  }
+
+  /** Keeps the open inventory sheet in sync while the mission keeps running. */
+  _refreshLiveInventory(rt, h) {
+    const el = this.modalEl;
+    if (!el || el.dataset.modal !== 'inventory' || this._invRt !== rt) return;
+    if (rt.disposed || rt.paused || !rt.inv) return;
+    const inv = rt.inv;
+    const save = typeof inv.toSave === 'function' ? JSON.stringify(inv.toSave()) : '';
+    const sig = `${save}|${rt.selected}|${this._invSel || ''}|${h.hp}|${h.hunger}|${h.thirst}|${h.stamina}`;
+    if (sig === this._invSig) return;
+    this._invSig = sig;
     this._renderInventory();
   }
 
