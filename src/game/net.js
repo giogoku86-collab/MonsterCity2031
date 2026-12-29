@@ -1,0 +1,166 @@
+/**
+ * Socket.IO client for the private 2-player room system.
+ * Thin wrapper: room lifecycle, relayed state/snapshots/events.
+ */
+
+import { io } from 'socket.io-client';
+
+export class Net {
+  constructor() {
+    this.socket = null;
+    this.room = null;
+    this.selfId = null;
+    this.role = null; // 'host' | 'guest'
+    this.code = null;
+    this.connected = false;
+    this._handlers = new Map();
+  }
+
+  on(event, fn) {
+    if (!this._handlers.has(event)) this._handlers.set(event, new Set());
+    this._handlers.get(event).add(fn);
+    return () => this.off(event, fn);
+  }
+
+  off(event, fn) {
+    const set = this._handlers.get(event);
+    if (set) set.delete(fn);
+  }
+
+  _emit(event, payload) {
+    const set = this._handlers.get(event);
+    if (!set) return;
+    for (const fn of set) {
+      try {
+        fn(payload);
+      } catch (err) {
+        console.error('[net] handler error', event, err);
+      }
+    }
+  }
+
+  connect() {
+    if (this.socket) {
+      if (!this.socket.connected) this.socket.connect();
+      return;
+    }
+    this.socket = io({ transports: ['websocket', 'polling'], reconnection: true, timeout: 8000 });
+
+    this.socket.on('connect', () => {
+      this.connected = true;
+      this.selfId = this.socket.id;
+      this._emit('connected');
+    });
+    this.socket.on('disconnect', (reason) => {
+      this.connected = false;
+      this._emit('disconnected', reason);
+    });
+    this.socket.on('connect_error', (err) => {
+      this._emit('error', err?.message || 'connection_error');
+    });
+
+    this.socket.on('room_update', (room) => {
+      this.room = room;
+      this._emit('room_update', room);
+    });
+    this.socket.on('peer_joined', (d) => this._emit('peer_joined', d));
+    this.socket.on('peer_left', (d) => {
+      this.room = this.room ? { ...this.room, players: (this.room.players || []).filter((p) => p.id === this.selfId), full: false } : null;
+      this._emit('peer_left', d);
+    });
+    this.socket.on('room_closed', (d) => {
+      this.room = null;
+      this.code = null;
+      this.role = null;
+      this._emit('room_closed', d);
+    });
+    this.socket.on('room_config', (d) => this._emit('room_config', d));
+    this.socket.on('mission_started', (d) => this._emit('mission_started', d));
+    this.socket.on('mission_ended', (d) => this._emit('mission_ended', d));
+    this.socket.on('player_state', (d) => this._emit('player_state', d));
+    this.socket.on('enemy_snapshot', (d) => this._emit('enemy_snapshot', d));
+    this.socket.on('game_event', (d) => this._emit('game_event', d));
+  }
+
+  _call(event, payload) {
+    return new Promise((resolve) => {
+      if (!this.socket) return resolve({ ok: false, error: 'not_connected' });
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, error: 'timeout' });
+        }
+      }, 6000);
+      try {
+        this.socket.emit(event, payload ?? {}, (res) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(res || { ok: false, error: 'no_response' });
+        });
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve({ ok: false, error: 'emit_failed' });
+        }
+      }
+    });
+  }
+
+  async createRoom() {
+    this.connect();
+    const res = await this._call('create_room', {});
+    if (res.ok) {
+      this.code = res.code;
+      this.room = res.room;
+      this.role = 'host';
+      this.selfId = res.selfId || this.socket?.id;
+    }
+    return res;
+  }
+
+  async joinRoom(code) {
+    this.connect();
+    const res = await this._call('join_room', { code: String(code || '').trim() });
+    if (res.ok) {
+      this.code = res.code;
+      this.room = res.room;
+      this.role = res.role || 'guest';
+      this.selfId = res.selfId || this.socket?.id;
+    }
+    return res;
+  }
+
+  leaveRoom() {
+    if (this.socket && this.code) this.socket.emit('leave_room', {});
+    this.code = null;
+    this.role = null;
+    this.room = null;
+  }
+
+  setConfig(campaign, mission) {
+    if (this.socket && this.code) this.socket.emit('room_config', { campaign, mission });
+  }
+
+  startMission(campaign, mission) {
+    if (this.socket && this.code) this.socket.emit('start_mission', { campaign, mission });
+  }
+
+  endMission(payload = {}) {
+    if (this.socket && this.code) this.socket.emit('end_mission', payload);
+  }
+
+  sendState(data) {
+    if (this.socket && this.code) this.socket.volatile.emit('player_state', data);
+  }
+
+  sendSnapshot(data) {
+    if (this.socket && this.code) this.socket.volatile.emit('enemy_snapshot', data);
+  }
+
+  sendEvent(data) {
+    if (this.socket && this.code) this.socket.emit('game_event', data);
+  }
+}
