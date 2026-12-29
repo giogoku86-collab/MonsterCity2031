@@ -102,17 +102,17 @@ export class Net {
         settled = true;
         clearTimeout(timer);
         socket.off('connect', onConnect);
-        socket.off('connect_error', onError);
         resolve(ok);
       };
       const onConnect = () => finish(true);
-      // A single connect_error can be transient (mobile network switch, proxy
-      // hiccup). Keep waiting: Socket.IO reconnection will retry until the
-      // overall timeout expires.
-      const onError = () => {};
-      const timer = setTimeout(() => finish(false), timeoutMs);
+      const timer = setTimeout(() => {
+        // The hosting proxy may reject an optional WebSocket upgrade while
+        // polling remains healthy; trust the live Socket.IO session then.
+        const transport = socket.io?.engine?.transport?.name;
+        finish(socket.connected && (transport === 'polling' || transport === 'websocket'));
+      }, timeoutMs);
       socket.on('connect', onConnect);
-      socket.on('connect_error', onError);
+      if (socket.connected) finish(true);
     });
   }
 
