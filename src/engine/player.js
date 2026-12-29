@@ -48,8 +48,8 @@ export class Player {
     this.firstPerson = true;
     this.eyeHeight = 1.66;
 
-    this.hp = 100;
-    this.maxHp = 100;
+    this.hp = 240;
+    this.maxHp = 240;
     this.stamina = 100;
     this.maxStamina = 100;
     this.baseSpeed = 5.5;

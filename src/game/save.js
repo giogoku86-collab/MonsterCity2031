@@ -6,8 +6,8 @@ const KEY = 'mc2031.save.v1';
 
 const DEFAULT = {
   solo: {
-    police: { unlocked: 1, completed: [], inventory: null, hp: 100, deaths: 0 },
-    rebel: { unlocked: 1, completed: [], inventory: null, hp: 100, deaths: 0 },
+    police: { unlocked: 1, completed: [], inventory: null, hp: 240, deaths: 0 },
+    rebel: { unlocked: 1, completed: [], inventory: null, hp: 240, deaths: 0 },
   },
   mp: {
     police: { unlocked: 1, completed: [] },

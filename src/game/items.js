@@ -17,16 +17,16 @@ export const ITEMS = {
   // ---- tools
   crowbar: { id: 'crowbar', name: 'Crowbar', cat: 'tool', dmg: 16, range: 2.2, cooldown: 0.6, maxRange: 2.2, color: 0xb087ff, desc: 'Pries open supply crates and doors.' },
   flashlight: { id: 'flashlight', name: 'Flashlight', cat: 'tool', color: 0xeaf2fb, desc: 'A beam of light for the darkest streets.' },
-  medkit: { id: 'medkit', name: 'Field Medkit', cat: 'tool', heal: 60, color: 0xff5252, desc: 'Restores 60 HP.' },
-  bandage: { id: 'bandage', name: 'Bandages', cat: 'tool', heal: 25, color: 0xff8fa3, desc: 'Restores 25 HP.' },
-  // ---- food
-  canned: { id: 'canned', name: 'Canned Beans', cat: 'food', food: 28, color: 0xffb02e, desc: 'Restores 28 hunger.' },
-  bread: { id: 'bread', name: 'Stale Bread', cat: 'food', food: 16, color: 0xffd9a3, desc: 'Restores 16 hunger.' },
-  mre: { id: 'mre', name: 'Police MRE', cat: 'food', food: 45, color: 0x7bdc8f, desc: 'Full ration. Restores 45 hunger.' },
+  medkit: { id: 'medkit', name: 'Field Medkit', cat: 'tool', heal: 90, color: 0xff5252, desc: 'Restores 90 HP.' },
+  bandage: { id: 'bandage', name: 'Bandages', cat: 'tool', heal: 40, color: 0xff8fa3, desc: 'Restores 40 HP.' },
+  // ---- food (all food also restores a little health)
+  canned: { id: 'canned', name: 'Canned Beans', cat: 'food', food: 28, heal: 12, color: 0xffb02e, desc: 'Restores 28 hunger and 12 HP.' },
+  bread: { id: 'bread', name: 'Stale Bread', cat: 'food', food: 16, heal: 8, color: 0xffd9a3, desc: 'Restores 16 hunger and 8 HP.' },
+  mre: { id: 'mre', name: 'Police MRE', cat: 'food', food: 45, heal: 25, color: 0x7bdc8f, desc: 'Full ration. Restores 45 hunger and 25 HP.' },
   // ---- drinks
-  water: { id: 'water', name: 'Water Bottle', cat: 'drink', thirst: 32, color: 0x35d6ff, desc: 'Restores 32 thirst.' },
-  soda: { id: 'soda', name: 'Warm Soda', cat: 'drink', thirst: 20, food: 6, color: 0xff6b3d, desc: 'Restores 20 thirst.' },
-  energy: { id: 'energy', name: 'Energy Drink', cat: 'drink', thirst: 15, stamina: 50, color: 0xb087ff, desc: 'Restores 15 thirst and refills stamina.' },
+  water: { id: 'water', name: 'Water Bottle', cat: 'drink', thirst: 32, heal: 3, color: 0x35d6ff, desc: 'Restores 32 thirst and 3 HP.' },
+  soda: { id: 'soda', name: 'Warm Soda', cat: 'drink', thirst: 20, food: 6, heal: 4, color: 0xff6b3d, desc: 'Restores 20 thirst, 6 hunger and 4 HP.' },
+  energy: { id: 'energy', name: 'Energy Drink', cat: 'drink', thirst: 15, stamina: 50, heal: 5, color: 0xb087ff, desc: 'Restores 15 thirst, 5 HP and refills stamina.' },
   // ---- ammo / misc equipment
   ammo: { id: 'ammo', name: 'Ammo Box', cat: 'equipment', ammo: 8, color: 0xff9f43, desc: 'Ammunition for ranged weapons.' },
   radio: { id: 'radio', name: 'Police Radio', cat: 'equipment', color: 0x9fb4c8, desc: 'Mission equipment. Lets HQ track your position.' },

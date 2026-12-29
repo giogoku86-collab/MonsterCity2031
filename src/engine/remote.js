@@ -26,8 +26,8 @@ export class RemotePlayer {
     this.yaw = 0;
     this.tyaw = 0;
     this.camYaw = 0;
-    this.hp = 100;
-    this.maxHp = 100;
+    this.hp = 240;
+    this.maxHp = 240;
     this.dead = false;
     this.phase = 0;
     this.moveAmt = 0;
