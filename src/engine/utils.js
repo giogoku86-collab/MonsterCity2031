@@ -23,6 +23,11 @@ export function angleDiff(a, b) {
   return d;
 }
 
+/** Interpolate angle `a` toward `b` by factor `t` along the shortest arc. */
+export function angleLerp(a, b, t) {
+  return a + angleDiff(a, b) * t;
+}
+
 export function fmtTime(hours, minutes) {
   return `${String(hours).padStart(2, '0')}:${String(Math.floor(minutes)).padStart(2, '0')}`;
 }
